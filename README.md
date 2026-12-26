@@ -59,6 +59,100 @@ The project is built using **React (Frontend)**, **Node.js & Express (Backend)**
 
 ---
 
+## Architecture
+
+### System Architecture
+
+```mermaid
+flowchart TB
+    User["User Browser"]
+
+    subgraph Hosting_FE["Frontend Hosting (Vercel)"]
+        subgraph FE["React 19 + Vite SPA (movieLand-frontend)"]
+            Router["React Router DOM (App.jsx)"]
+            Pages["Feature Pages & Components<br/>(Home, Global Movies/TV, Indian Cinema,<br/>Genres, Details, Person, Watchlist, Auth)"]
+            Shell["Shared Shell<br/>(Navbar, Footer, ScrollToTop,<br/>SessionExpiredModal, Lenis)"]
+            Context["MovieState Context API<br/>(movieContext.js / MovieState.jsx)"]
+            Storage[("localStorage<br/>(JWT Token)")]
+        end
+    end
+
+    subgraph External["External Services"]
+        TMDB["TMDB API v3<br/>(Movies, TV, Seasons, Episodes,<br/>Credits, Genres, Videos, Providers)"]
+        YT["YouTube Embed<br/>(Trailers & Teasers)"]
+        Analytics["Vercel Analytics"]
+    end
+
+    subgraph Hosting_BE["Backend Hosting (Render)"]
+        subgraph BE["Express 5 REST API (backend/server.js)"]
+            CORS["CORS & JSON Middleware"]
+            AuthMW["JWT Auth Middleware<br/>(middleware/auth.js)"]
+            AuthRoute["/api/auth<br/>(signup, login, getuser)"]
+            WatchlistRoute["/api/watchlist<br/>(GET, POST /add, DELETE /:movieId)"]
+            WatchedRoute["/api/watched<br/>(GET, POST /add, DELETE /:movieId)"]
+            Model["Mongoose User Model<br/>(name, email, password,<br/>watchlist, watched)"]
+        end
+    end
+
+    DB[("MongoDB<br/>(via Mongoose / db.js)")]
+
+    User --> Router
+    Router --> Pages
+    Router --> Shell
+    Pages --> Context
+    Shell --> Context
+    Pages -->|"Embed key"| YT
+    FE -.->|"Telemetry"| Analytics
+
+    Context <-->|"Read / Write JWT"| Storage
+    Context -->|"GET + Bearer VITE_TMDB_BEARER"| TMDB
+    Context -->|"REST + Bearer JWT (VITE_API_URL)"| CORS
+    Pages -->|"Login / Signup / Get User"| CORS
+
+    CORS --> AuthRoute
+    CORS --> AuthMW
+    AuthRoute -->|"GET /getuser"| AuthMW
+    AuthMW --> WatchlistRoute
+    AuthMW --> WatchedRoute
+
+    AuthRoute --> Model
+    WatchlistRoute --> Model
+    WatchedRoute --> Model
+    Model <-->|"MONGO_URI"| DB
+```
+
+### Auth & Protected Request Flow
+
+```mermaid
+sequenceDiagram
+    participant U as User (React SPA)
+    participant S as localStorage
+    participant API as Express Backend
+    participant MW as Auth Middleware
+    participant DB as MongoDB
+
+    U->>API: POST /api/auth/login (email, password)
+    API->>DB: User.findOne({ email })
+    DB-->>API: User document (hashed password)
+    API->>API: Verify password (bcryptjs) & sign JWT (7d)
+    API-->>U: 200 OK { token, user }
+    U->>S: Store JWT token
+
+    U->>API: GET / POST / DELETE /api/watchlist or /api/watched (Bearer JWT)
+    API->>MW: Verify token (JWT_SECRET)
+    alt Valid token
+        MW->>API: Attach req.userId
+        API->>DB: Read / Update User watchlist or watched
+        DB-->>API: Updated list
+        API-->>U: 200 OK (JSON array)
+    else Token expired
+        MW-->>U: 401 { error: "jwt expired" }
+        U->>S: Clear token & show SessionExpiredModal
+    end
+```
+
+---
+
 ## Installation & Setup
 
 ### Clone the Repository
